@@ -14,6 +14,7 @@ while read -r platform target _; do
     x86_64-apple-*) want='Mach-O 64-bit.*x86_64' ;;
     aarch64-apple-*) want='Mach-O 64-bit.*arm64' ;;
     x86_64-pc-windows-*) want='PE32\+.*x86-64' ;;
+    aarch64-pc-windows-*) want='PE32\+.*[Aa]arch64' ;;
   esac
   [[ $kind =~ $want ]] || { echo "$platform holds: $kind"; exit 1; }
   echo "$platform: $(du -k "$platform/library.gz" | cut -f1) KB, $kind" | cut -c1-120
