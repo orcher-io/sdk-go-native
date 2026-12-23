@@ -38,36 +38,48 @@ jobs:
             echo "::error::$version is not a version"; exit 1
           fi
           echo "version=$version" >>"$GITHUB_OUTPUT"
-          if git rev-parse -q --verify "refs/tags/linux_amd64/$version" >/dev/null; then
-            echo "$version is already here"
-          elif [[ -z $VERSION ]] && ! gh release view "$version" --repo orcher-io/sdk-core --json assets \
-            --jq '.assets[].name' | grep -q '^orcher_core-'; then
-            # Its libraries are attached some time after the release is made.
-            echo "$version has no libraries yet"
-          else
-            echo "new=true" >>"$GITHUB_OUTPUT"
+          # A release gets its libraries as they build, and one can come days
+          # after the others: take what is there and look for the rest next time.
+          assets=$(gh release view "$version" --repo orcher-io/sdk-core --json assets --jq '.assets[].name')
+          new=() missing=()
+          while read -r platform target _; do
+            archive=orcher_core-$target.tar.gz
+            if git rev-parse -q --verify "refs/tags/$platform/$version" >/dev/null; then
+              continue
+            elif grep -qxF "$archive" <<<"$assets" && grep -qxF "$archive.sha256" <<<"$assets"; then
+              new+=("$platform")
+            else
+              missing+=("$platform")
+            fi
+          done <scripts/platforms.txt
+          echo "platforms=${new[*]}" >>"$GITHUB_OUTPUT"
+          echo "$version: new: ${new[*]:-none}"
+          if ((${#missing[@]})); then
+            echo "::warning::sdk-core $version has no library yet for ${missing[*]}"
           fi
       - name: Take its libraries
-        if: steps.release.outputs.new
+        if: steps.release.outputs.platforms
         env:
           VERSION: ${{ steps.release.outputs.version }}
+          PLATFORMS: ${{ steps.release.outputs.platforms }}
         run: |
           gh release download "$VERSION" --repo orcher-io/sdk-core --pattern 'orcher_core-*' --dir "$RUNNER_TEMP/archives"
-          scripts/update.sh "$VERSION" "$RUNNER_TEMP/archives"
-          scripts/check.sh
+          read -ra platforms <<<"$PLATFORMS"
+          scripts/update.sh "$VERSION" "$RUNNER_TEMP/archives" "${platforms[@]}"
+          scripts/check.sh "${platforms[@]}"
       - name: Commit and tag
-        if: steps.release.outputs.new
+        if: steps.release.outputs.platforms
         env:
           VERSION: ${{ steps.release.outputs.version }}
+          PLATFORMS: ${{ steps.release.outputs.platforms }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
-          git commit -m "chore: sdk-core $VERSION"
+          git commit -m "chore: sdk-core $VERSION for $PLATFORMS"
           tags=()
-          while read -r platform _; do
+          for platform in $PLATFORMS; do
             git tag "$platform/$VERSION"
             tags+=("refs/tags/$platform/$VERSION")
-          done <scripts/platforms.txt
-          # All or none: the SDK needs every platform at the same version.
+          done
           git push --atomic origin HEAD:main "${tags[@]}"

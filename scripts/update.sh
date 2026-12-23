@@ -1,19 +1,23 @@
 #!/usr/bin/env bash
 # Writes each platform's Go module from the archives of an sdk-core release.
 #
-#   scripts/update.sh <version> <directory>
+#   scripts/update.sh <version> <directory> [platform...]
 #
 # version is sdk-core's, such as v0.28.0. directory holds the release's
 # orcher_core-<target>.tar.gz files, each with its .sha256 beside it.
+# Without platforms it writes all of them.
 set -euo pipefail
 
 version=${1:?the sdk-core version}
 archives=$(cd "${2:?the directory of the archives}" && pwd)
 cd "$(dirname "$0")/.."
+shift 2
+only=" $* "
 
 sum() { if command -v sha256sum >/dev/null; then sha256sum "$@"; else shasum -a 256 "$@"; fi; }
 
 while read -r platform target library; do
+  [[ $only == "  " || $only == *" $platform "* ]] || continue
   archive=orcher_core-$target.tar.gz
   (cd "$archives" && sum -c --quiet "$archive.sha256")
   mkdir -p "$platform"

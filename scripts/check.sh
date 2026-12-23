@@ -1,10 +1,15 @@
 #!/usr/bin/env bash
-# Checks that every platform's module compiles and holds a library for that
-# platform.
+# Checks that a platform's module compiles and holds a library for that platform.
+#
+#   scripts/check.sh [platform...]
+#
+# Without platforms it checks all of them.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+only=" $* "
 
 while read -r platform target _; do
+  [[ $only == "  " || $only == *" $platform "* ]] || continue
   [[ -e $platform/go.mod ]] || { echo "$platform is missing"; exit 1; }
   (cd "$platform" && go vet .)
   kind=$(gzip -dc "$platform/library.gz" | file -b -)
