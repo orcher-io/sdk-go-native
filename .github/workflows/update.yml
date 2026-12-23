@@ -1,0 +1,73 @@
+name: Update
+
+# Takes the libraries of an sdk-core release into this repository and tags each
+# platform's module with that release's version.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: The sdk-core release, such as v0.28.0. The latest when empty.
+        required: false
+  schedule:
+    - cron: "17 */6 * * *"
+
+permissions:
+  contents: write
+
+concurrency: update
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27"
+          cache: false
+      - name: Find the release
+        id: release
+        run: |
+          version=${VERSION:-$(gh release view --repo orcher-io/sdk-core --json tagName --jq .tagName)}
+          if ! [[ $version =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
+            echo "::error::$version is not a version"; exit 1
+          fi
+          echo "version=$version" >>"$GITHUB_OUTPUT"
+          if git rev-parse -q --verify "refs/tags/linux_amd64/$version" >/dev/null; then
+            echo "$version is already here"
+          elif [[ -z $VERSION ]] && ! gh release view "$version" --repo orcher-io/sdk-core --json assets \
+            --jq '.assets[].name' | grep -q '^orcher_core-'; then
+            # Its libraries are attached some time after the release is made.
+            echo "$version has no libraries yet"
+          else
+            echo "new=true" >>"$GITHUB_OUTPUT"
+          fi
+      - name: Take its libraries
+        if: steps.release.outputs.new
+        env:
+          VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          gh release download "$VERSION" --repo orcher-io/sdk-core --pattern 'orcher_core-*' --dir "$RUNNER_TEMP/archives"
+          scripts/update.sh "$VERSION" "$RUNNER_TEMP/archives"
+          scripts/check.sh
+      - name: Commit and tag
+        if: steps.release.outputs.new
+        env:
+          VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "chore: sdk-core $VERSION"
+          tags=()
+          while read -r platform _; do
+            git tag "$platform/$VERSION"
+            tags+=("refs/tags/$platform/$VERSION")
+          done <scripts/platforms.txt
+          # All or none: the SDK needs every platform at the same version.
+          git push --atomic origin HEAD:main "${tags[@]}"
