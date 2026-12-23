@@ -1,0 +1,33 @@
+name: CI
+
+# Writes and checks the modules from the latest sdk-core release, as the
+# Update workflow does, without keeping them.
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  scripts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27"
+          cache: false
+      - run: test -z "$(gofmt -l scripts | tee /dev/stderr)"
+      - name: Take the latest libraries
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(gh release view --repo orcher-io/sdk-core --json tagName --jq .tagName)
+          gh release download "$version" --repo orcher-io/sdk-core --pattern 'orcher_core-*' --dir "$RUNNER_TEMP/archives"
+          platforms=()
+          while read -r platform target _; do
+            # One can come later than the release.
+            [[ -e $RUNNER_TEMP/archives/orcher_core-$target.tar.gz.sha256 ]] && platforms+=("$platform")
+          done <scripts/platforms.txt
+          scripts/update.sh "$version" "$RUNNER_TEMP/archives" "${platforms[@]}"
+          scripts/check.sh "${platforms[@]}"
