@@ -7,12 +7,16 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 only=" $* "
+library=$(mktemp)
+trap 'rm -f "$library"' EXIT
 
 while read -r platform target _; do
   [[ $only == "  " || $only == *" $platform "* ]] || continue
   [[ -e $platform/go.mod ]] || { echo "$platform is missing"; exit 1; }
   (cd "$platform" && go vet .)
-  kind=$(gzip -dc "$platform/library.gz" | file -b -)
+  # Not through a pipe: file stops reading early, and gzip then fails.
+  gzip -dc "$platform/library.gz" >"$library"
+  kind=$(file -b "$library")
   case $target in
     x86_64-*-linux-*) want='ELF 64-bit.*x86-64' ;;
     aarch64-*-linux-*) want='ELF 64-bit.*aarch64' ;;
