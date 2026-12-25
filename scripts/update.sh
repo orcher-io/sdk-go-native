@@ -4,7 +4,8 @@
 #   scripts/update.sh <version> <directory> [platform...]
 #
 # version is sdk-core's, such as v0.28.0. directory holds the release's
-# orcher_core-<target>.tar.gz files, each with its .sha256 beside it.
+# orcher_core-<target>.tar.gz files, each with its .sha256 beside it. It needs
+# gh, signed in, to check that sdk-core's release workflow built them.
 # Without platforms it writes all of them.
 set -euo pipefail
 
@@ -20,6 +21,11 @@ while read -r platform target library; do
   [[ $only == "  " || $only == *" $platform "* ]] || continue
   archive=orcher_core-$target.tar.gz
   (cd "$archives" && sum -c --quiet "$archive.sha256")
+  # Whoever can replace an archive can replace the sum beside it, but not sign
+  # for the workflow that builds the archives.
+  gh attestation verify "$archives/$archive" --repo orcher-io/sdk-core \
+    --signer-workflow orcher-io/sdk-core/.github/workflows/c-libraries.yml \
+    --source-ref refs/heads/main --deny-self-hosted-runners </dev/null
   mkdir -p "$platform"
   # Without a name or time (-n), the same library always gives the same file.
   tar -xzOf "$archives/$archive" "orcher_core-$target/$library" | gzip -9 -n >"$platform/library.gz"
