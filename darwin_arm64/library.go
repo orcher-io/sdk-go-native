@@ -6,7 +6,7 @@ package native
 import _ "embed"
 
 // Version is the version of sdk-core the library was built from.
-const Version = "v0.30.1"
+const Version = "v0.30.2"
 
 // Library is the library, compressed with gzip.
 //
